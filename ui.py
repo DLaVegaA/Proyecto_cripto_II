@@ -2,6 +2,7 @@
 import streamlit as st
 import requests
 import os
+import base64
 from crypto_utils import generate_keys, sign_data, hash_data, derive_shared_key, decrypt_data
 
 API_URL = "http://localhost:5000"
@@ -60,16 +61,17 @@ elif menu == "Login & Trabajo":
             try:
                 # 1. Pedir Challenge
                 r = requests.get(f"{API_URL}/auth/challenge")
-                chal = r.json()['challenge']
-                st.write(f"Desafío recibido: `{chal}`")
+                chal_b64 = r.json()['challenge']
+                st.write(f"Desafío recibido: `{chal_b64}`")
 
                 # 2. Firmar con mi privada
+                chal_bytes = base64.b64decode(chal_b64)
                 priv_path = os.path.join(user_keys_dir, "private_key.pem")
-                sig = sign_data(priv_path, bytes.fromhex(chal))
+                sig_b64 = sign_data(priv_path, chal_bytes)
 
                 # 3. Verificar
                 r2 = requests.post(f"{API_URL}/auth/verify", json={
-                    "user_id": login_user, "challenge": chal, "signature": sig
+                    "user_id": login_user, "challenge": chal_b64, "signature": sig_b64
                 })
 
                 if r2.status_code == 200:
@@ -94,11 +96,11 @@ elif menu == "Login & Trabajo":
                 # Hash y Firma
                 priv_path = os.path.join(user_keys_dir, "private_key.pem")
                 h_content = hash_data(content)
-                sig_code = sign_data(priv_path, h_content)
+                sig_b64 = sign_data(priv_path, h_content)
 
                 # Enviar
                 r3 = requests.post(f"{API_URL}/code/commit", json={
-                    "user_id": login_user, "code": content, "signature": sig_code
+                    "user_id": login_user, "code": content, "signature": sig_b64
                 })
 
                 if r3.status_code != 200:

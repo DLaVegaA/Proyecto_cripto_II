@@ -1,7 +1,7 @@
 # app.py
 import os
 import json
-import shutil
+import base64
 from flask import Flask, jsonify, request
 from crypto_utils import verify_signature, hash_data, encrypt_data, derive_shared_key, generate_keys
 
@@ -71,21 +71,27 @@ def register_user():
 
 @app.route('/auth/challenge', methods=['GET'])
 def get_challenge():
-    return jsonify({"challenge": os.urandom(32).hex()})
+    challenge_bytes = os.urandom(32)
+    return jsonify({"challenge": base64.b64encode(challenge_bytes).decode('utf-8')})
 
 
 @app.route('/auth/verify', methods=['POST'])
 def verify_auth():
     data = request.get_json()
     user_id = data.get('user_id')
-    sig = data.get('signature')
-    chal = data.get('challenge')
+    sig_b64 = data.get('signature')
+    chal_b64 = data.get('challenge')
 
     pub = get_public_key(user_id)
     if not pub: return jsonify({"status": "error", "message": "Usuario no registrado"}), 404
 
-    if verify_signature(pub, bytes.fromhex(sig), chal):
-        return jsonify({"status": "success", "message": "Autenticado"})
+    try:
+        sig_bytes = base64.b64decode(sig_b64)
+        if verify_signature(pub, sig_bytes, chal_b64):
+            return jsonify({"status": "success", "message": "Autenticado"})
+    except Exception as e:
+        print(f"Error auth: {e}")
+
     return jsonify({"status": "error", "message": "Firma inválida"}), 401
 
 
@@ -94,14 +100,16 @@ def commit_code():
     data = request.get_json()
     user_id = data.get('user_id')
     code = data.get('code')
-    sig = data.get('signature')
+    sig_b64 = data.get('signature')
 
     # 1. Verificar usuario
     user_pub = get_public_key(user_id)
     if not user_pub: return jsonify({"error": "Usuario desconocido"}), 404
 
+    sig_bytes = base64.b64decode(sig_b64)
+    code_hash_b64 = base64.b64encode(hash_data(code)).decode('utf-8')
     # 2. Verificar firma (Integridad)
-    if verify_signature(user_pub, bytes.fromhex(sig), hash_data(code).hex()):
+    if verify_signature(user_pub, sig_bytes, code_hash_b64):
 
         # 3. Cifrar para el LÍDER (Confidencialidad)
         leader_pub = get_public_key("lider")  # Asumiremos que el rol líder tiene ID 'lider'
@@ -119,11 +127,11 @@ def commit_code():
 
         # ECDH + AES
         shared_key = derive_shared_key(f"{SERVER_KEYS_DIR}/server_private.pem", leader_pub)
-        enc_hex = encrypt_data(shared_key, code)
+        encrypted_b64 = encrypt_data(shared_key, code)
 
         filename = f"repo_{user_id}_secure.enc"
         with open(filename, "w", encoding="utf-8") as f:
-            f.write(enc_hex)
+            f.write(encrypted_b64)
 
         return jsonify({"status": "success", "message": f"Código cifrado y guardado: {filename}"})
 

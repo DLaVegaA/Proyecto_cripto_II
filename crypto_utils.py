@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key, lo
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import os
+import base64
 
 KEY_DIR = "keys"
 PRIVATE_KEY_PATH = os.path.join(KEY_DIR, "private_key.pem")
@@ -61,7 +62,7 @@ def hash_data(data: str) -> bytes:
 def sign_data(private_key_path, data: bytes) -> str:
     private_key = load_private_key_obj(private_key_path)
     signature = private_key.sign(data, ec.ECDSA(hashes.SHA256()))
-    return signature.hex()
+    return base64.b64encode(signature).decode('utf-8')
 
 
 def verify_signature(public_key_pem: bytes, signature: bytes, data: str) -> bool:
@@ -69,7 +70,7 @@ def verify_signature(public_key_pem: bytes, signature: bytes, data: str) -> bool
         public_key = load_pem_public_key(public_key_pem)
         # Manejo flexible de datos (hex o raw)
         try:
-            original_data_bytes = bytes.fromhex(data)
+            original_data_bytes = base64.b64decode(data)
         except ValueError:
             original_data_bytes = data.encode()
 
@@ -103,13 +104,18 @@ def encrypt_data(key: bytes, plaintext: str) -> str:
     nonce = os.urandom(12)
     plaintext_bytes = plaintext.encode('utf-8')
     ciphertext = aesgcm.encrypt(nonce, plaintext_bytes, None)
-    return (nonce + ciphertext).hex()
+    return base64.b64encode(nonce + ciphertext).decode('utf-8')
 
 
-def decrypt_data(key: bytes, ciphertext_hex: str) -> str:
-    aesgcm = AESGCM(key)
-    full_data = bytes.fromhex(ciphertext_hex)
-    nonce = full_data[:12]
-    ciphertext = full_data[12:]
-    return aesgcm.decrypt(nonce, ciphertext, None).decode('utf-8')
+def decrypt_data(key: bytes, ciphertext_b64: str) -> str:
+    try:
+        aesgcm = AESGCM(key)
+        full_data = base64.b64decode(ciphertext_b64)
+        nonce = full_data[:12]
+        ciphertext = full_data[12:]
+        plaintext_bytes = aesgcm.decrypt(nonce, ciphertext, None)
+
+        return plaintext_bytes.decode('utf-8')
+    except Exception as e:
+        return f"ERROR DE DESCIFRADO: {str(e)}"
 
